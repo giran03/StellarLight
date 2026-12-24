@@ -13,10 +13,11 @@ Ambient lighting for WLED strips, driven by your Windows monitors.
 
 StellarLight lives in the system tray, reads the colours along the edges of your screens and sends them to a WLED controller over your network.
 
-![Live preview of the strip around three monitors, with colour settings](docs/images/lighting.png)
+![Live preview of the strip around the screen, with colour settings](docs/images/lighting.png)
 
 ## Features
 
+- **Guided setup** that connects to your WLED and fits the strip to your monitors.
 - **Multiple monitors** in any arrangement, each one switchable on or off.
 - **Editable capture areas:** drag and resize them with snapping, undo and redo.
 - **Three colour methods:** average, vivid and dominant, with a saturation control.
@@ -33,12 +34,18 @@ StellarLight lives in the system tray, reads the colours along the edges of your
 - A controller running [WLED](https://kno.wled.ge/) on the same network, with realtime UDP enabled (the WLED default)
 - An addressable LED strip of up to 490 LEDs
 
-## Usage
+Rotated (portrait) monitors are not captured yet.
 
-1. Install and run StellarLight. It starts in the tray.
-2. Left-click the tray icon and open **Settings**. Enter your controller's address (default `wled.local`).
-3. Open **Areas & layout**, then **Strip setup**. Set the LED count and the strip path to match how the strip runs around your screens.
-4. Turn on **Test pattern** from the tray menu to check the direction and start point.
+## Getting started
+
+1. Install and run StellarLight. On first launch it opens a short setup.
+2. Enter your WLED controller's IP address or name and select **Connect**. The LED count is read from the controller.
+3. Choose where the strip runs: **All sides** or **No bottom** of your screens.
+4. Select **Test**, move LED 1 until the white dot matches your strip, and use **Reverse** if the direction is wrong.
+
+After that StellarLight stays in the tray. Fine-tune capture areas and the strip path under **Areas & layout**.
+
+**Nothing lights up?** In WLED, open **Sync Interfaces** and enable **Receive UDP realtime**.
 
 ## Build from source
 

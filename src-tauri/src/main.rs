@@ -83,7 +83,42 @@ fn default_settings() -> settings::Settings {
 
 #[tauri::command]
 fn open_dashboard(engine: Shared) {
-    system::open_dashboard(&engine.settings().host);
+    let host = engine.settings().host;
+    if !host.is_empty() {
+        system::open_dashboard(&host);
+    }
+}
+
+/// Looks for WLED at an address the user typed. Off the UI thread: it can take seconds.
+#[tauri::command(async)]
+fn probe_wled(host: String) -> Result<engine::Wled, String> {
+    let valid = settings::Settings { host: host.clone(), path: vec![settings::Point { x: 0.0, y: 0.0, led: None }; 2], ..Default::default() };
+    if host.is_empty() {
+        return Err("Enter your WLED controller's IP address or name".into());
+    }
+    valid.validate()?;
+    engine::probe(&host)
+}
+
+/// Screen rectangles as [left, top, right, bottom], without the switched-off and rotated ones.
+fn screens(app: &AppHandle, off: &[[i32; 2]]) -> Vec<[i32; 4]> {
+    let all: Vec<[i32; 4]> = app
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let (at, size) = (m.position(), m.size());
+            [at.x, at.y, at.x + size.width as i32, at.y + size.height as i32]
+        })
+        .collect();
+    let rotated = screen::rotated();
+    let on: Vec<[i32; 4]> = all.iter().copied().filter(|m| !off.contains(&[m[0], m[1]]) && !rotated.contains(&[m[0], m[1]])).collect();
+    if on.is_empty() { all } else { on }
+}
+
+#[tauri::command]
+fn auto_path(app: AppHandle, engine: Shared, sides: layout::Sides) -> Vec<settings::Point> {
+    layout::outline(&screens(&app, &engine.settings().off_monitors), sides)
 }
 
 /// The window (and its WebView) exists only while open.
@@ -124,7 +159,10 @@ fn pick(action: menu::Action) {
             Ok(())
         }
         menu::Action::Dashboard => {
-            system::open_dashboard(&engine.settings().host);
+            match engine.settings().host {
+                host if host.is_empty() => open_settings(app),
+                host => system::open_dashboard(&host),
+            }
             Ok(())
         }
         menu::Action::ToggleAutostart => system::set_autostart(!system::autostart()),
@@ -142,7 +180,9 @@ fn model(engine: &Engine) -> menu::Model {
     let s = engine.settings();
     let status = engine.status();
     let test = engine.test.load(Ordering::SeqCst);
-    let (text, health) = if !s.enabled && !test {
+    let (text, health) = if s.host.is_empty() {
+        ("Connect your WLED in Settings".to_string(), 2)
+    } else if !s.enabled && !test {
         ("Paused".to_string(), 0)
     } else if let Some(error) = status.error {
         (error, 2)
@@ -179,7 +219,6 @@ fn main() {
                 }
             });
         }))
-        .manage(Engine::start(settings::load()))
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
@@ -190,10 +229,20 @@ fn main() {
             get_zones,
             set_autostart,
             default_settings,
-            open_dashboard
+            open_dashboard,
+            probe_wled,
+            auto_path
         ])
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
+            let strip = layout::outline(&screens(app.handle(), &[]), layout::Sides::All);
+            let settings = settings::load(strip);
+            // Until a controller is connected, launching shows the setup instead of only a tray icon.
+            let setup = settings.host.is_empty();
+            app.manage(Engine::start(settings));
+            if setup {
+                open_settings(app.handle());
+            }
             let mut tray = TrayIconBuilder::new().tooltip("StellarLight").on_tray_icon_event(|tray, event| {
                 let TrayIconEvent::Click { button, button_state: MouseButtonState::Up, rect, .. } = event else { return };
                 let app = tray.app_handle();

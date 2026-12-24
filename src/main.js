@@ -54,7 +54,11 @@ function fill() {
     $(id).value = Math.round(settings[id] * factor);
     $(id).nextElementSibling.textContent = $(id).value + suffix[id];
   }
-  for (const id of ["leds", "offset", "host"]) $(id).value = settings[id];
+  for (const id of ["leds", "offset"]) $(id).value = settings[id];
+  for (const id of ["host", "setupHost"]) if ($(id) !== document.activeElement && settings.host) $(id).value = settings.host;
+  $("setupStart").max = settings.leds - 1;
+  $("setupStart").value = settings.offset % settings.leds;
+  $("dashboard").disabled = !settings.host;
   $("enabled").checked = settings.enabled;
   $("path").value = pathText(settings.path);
   for (const group of GROUPS) {
@@ -201,6 +205,64 @@ function fillHistory() {
   $("redo").disabled = !history.redo.length;
 }
 
+// Accepts a pasted dashboard link as well as a bare address.
+const cleanHost = (text) => text.trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+
+// Checks the address really is WLED, then takes its LED count.
+async function connectWled(input, result, button) {
+  const host = cleanHost(input.value);
+  input.value = host;
+  button.disabled = true;
+  // Only first-time setup takes the LED count; later it may have been set by hand.
+  const firstSetup = !$("setup").hidden;
+  result.textContent = "Looking for WLED…";
+  try {
+    const wled = await invoke("probe_wled", { host });
+    const leds = firstSetup ? Math.min(Math.max(wled.leds, 1), 490) : settings.leds;
+    // Pins past the end of a shorter strip would be rejected.
+    const path = settings.path.map((p) => (p.led >= leds ? { ...p, led: null } : p));
+    await save({ host, leds, path });
+    if (settings.host !== host) throw new Error($("message").textContent);
+    const limit = wled.leds === leds ? "" : firstSetup ? ` Only the first ${leds} can be lit.` : ` StellarLight is set to ${leds}; change that under Strip setup.`;
+    result.textContent = `Connected to ${wled.name || "WLED"} ${wled.version} with ${wled.leds} LEDs.${limit}`;
+  } catch (error) {
+    result.textContent = String(error);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function buildPath(sides) {
+  try {
+    const path = await invoke("auto_path", { sides });
+    await save({ path, areas: [], offset: 0 });
+  } catch (error) {
+    fail(error);
+  }
+}
+
+function wireSetup() {
+  for (const [input, result, button] of [["setupHost", "setupResult", "setupConnect"], ["host", "hostResult", "hostConnect"]]) {
+    const go = () => connectWled($(input), $(result), $(button));
+    $(button).onclick = go;
+    $(input).onkeydown = (e) => { if (e.key === "Enter") go(); };
+  }
+  // Saved even without Connect, so an address can be set while WLED is off.
+  $("host").onchange = () => save({ host: cleanHost($("host").value) });
+  for (const b of document.querySelectorAll("[data-sides]")) b.onclick = () => buildPath(b.dataset.sides);
+  $("setupStart").onchange = () => save({ offset: Number($("setupStart").value) });
+  $("setupReverse").onclick = () => save({ reverse: !settings.reverse });
+  const test = () => invoke("set_test", { on: $("test").dataset.on !== "true" }).catch(fail);
+  $("test").onclick = test;
+  $("setupTest").onclick = test;
+  $("setupDone").onclick = () => {
+    $("setup").hidden = true;
+    invoke("set_test", { on: false }).catch(fail);
+  };
+  // Shown until a controller is connected, and stays until Done.
+  $("setup").hidden = Boolean(settings.host);
+}
+
 async function refresh() {
   try {
     const status = await invoke("get_status");
@@ -210,8 +272,10 @@ async function refresh() {
     $("test").lastElementChild.textContent = status.test ? "Stop test pattern" : "Start test pattern";
     $("test").firstElementChild.textContent = status.test ? "stop_circle" : "science";
     $("test").dataset.on = status.test;
+    $("setupTest").setAttribute("aria-pressed", status.test);
     let text = `Lighting at ${Math.round(status.fps)} fps`, tone = "ok";
-    if (!status.enabled && !status.test) [text, tone] = ["Paused", ""];
+    if (!settings.host) [text, tone] = ["Connect your WLED to start", "warn"];
+    else if (!status.enabled && !status.test) [text, tone] = ["Paused", ""];
     else if (status.error) [text, tone] = [status.error, "warn"];
     else if (status.reachable === false) [text, tone] = [`WLED not responding at ${settings.host}`, "warn"];
     $("statusText").textContent = text;
@@ -231,6 +295,7 @@ async function start() {
   fillAreas();
   fillHistory();
   wireAreas();
+  wireSetup();
   for (const group of GROUPS) {
     for (const b of $(group).children) {
       // "true" and "false" are booleans; everything else is a name.
@@ -272,16 +337,10 @@ async function start() {
     row.ondblclick = () => save({ [id]: defaults[id] });
   }
   for (const id of ["leds", "offset"]) $(id).onchange = () => save({ [id]: Math.max(0, Math.trunc(Number($(id).value))) });
-  $("host").onchange = () => save({ host: $("host").value.trim() });
   $("enabled").onchange = () => save({ enabled: $("enabled").checked });
   $("savePath").onclick = () => {
     try { save({ path: parsePath($("path").value), areas: [] }); } catch (error) { fail(error.message); }
   };
-  $("resetLayout").onclick = () => {
-    const d = defaults;
-    save({ path: d.path, leds: d.leds, offset: d.offset, reverse: d.reverse, depth: d.depth, areas: [] });
-  };
-  $("test").onclick = () => invoke("set_test", { on: $("test").dataset.on !== "true" }).catch(fail);
   $("autostart").onchange = () => invoke("set_autostart", { on: $("autostart").checked }).catch(fail);
   $("dashboard").onclick = () => invoke("open_dashboard").catch(fail);
   refresh();

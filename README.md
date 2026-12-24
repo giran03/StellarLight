@@ -38,7 +38,7 @@ Rotated (portrait) monitors are not captured yet.
 
 ## Getting started
 
-1. Install and run StellarLight. On first launch it opens a short setup.
+1. Download the installer from the [latest release](https://github.com/giran03/StellarLight/releases/latest), then install and run StellarLight. On first launch it opens a short setup.
 2. Enter your WLED controller's IP address or name and select **Connect**. The LED count is read from the controller.
 3. Choose where the strip runs: **All sides** or **No bottom** of your screens.
 4. Select **Test**, move LED 1 until the white dot matches your strip, and use **Reverse** if the direction is wrong.

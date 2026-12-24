@@ -61,25 +61,17 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let p = |x, y, led| Point { x, y, led };
         Settings {
-            host: "wled.local".into(),
-            leds: 120,
+            host: String::new(),
+            leds: 60,
             brightness: 0.5,
             smoothing: 0.5,
             fps: 30,
             depth: 150.0,
             reverse: false,
             offset: 0,
-            path: vec![
-                p(3840.0, 1083.0, None),
-                p(1920.0, 1083.0, None),
-                p(1920.0, 1080.0, None),
-                p(0.0, 1080.0, Some(62)),
-                p(0.0, 0.0, None),
-                p(-349.0, 0.0, None),
-                p(-349.0, -1080.0, None),
-            ],
+            // Built from the monitors on first run.
+            path: Vec::new(),
             enabled: true,
             theme: "system".into(),
             window_controls: "macos".into(),
@@ -93,8 +85,8 @@ impl Default for Settings {
 
 impl Settings {
     pub fn validate(&self) -> Result<(), String> {
-        let host_ok = !self.host.is_empty()
-            && self.host.len() <= 253
+        // Empty until the user connects their controller.
+        let host_ok = self.host.len() <= 253
             && self.host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
         if !host_ok {
             return Err("WLED address must be an IP address or host name".into());
@@ -133,16 +125,23 @@ fn file() -> Option<PathBuf> {
 }
 
 /// Falls back to defaults when there is no usable file. A broken file is kept as `.bad`.
-pub fn load() -> Settings {
-    let Some(path) = file() else { return Settings::default() };
-    let Ok(text) = std::fs::read_to_string(&path) else { return Settings::default() };
-    match serde_json::from_str::<Settings>(&text) {
-        Ok(s) if s.validate().is_ok() => s,
-        _ => {
-            let _ = std::fs::rename(&path, path.with_extension("bad"));
-            Settings::default()
-        }
+/// `strip` is the path to use when there is none saved.
+pub fn load(strip: Vec<Point>) -> Settings {
+    let fresh = |strip| Settings { path: strip, ..Default::default() };
+    let Some(path) = file() else { return fresh(strip) };
+    let Ok(text) = std::fs::read_to_string(&path) else { return fresh(strip) };
+    let Ok(mut s) = serde_json::from_str::<Settings>(&text) else {
+        let _ = std::fs::rename(&path, path.with_extension("bad"));
+        return fresh(strip);
+    };
+    if s.path.is_empty() {
+        s.path = strip.clone();
     }
+    if s.validate().is_ok() {
+        return s;
+    }
+    let _ = std::fs::rename(&path, path.with_extension("bad"));
+    fresh(strip)
 }
 
 pub fn save(settings: &Settings) -> Result<(), String> {
@@ -160,14 +159,16 @@ mod tests {
 
     #[test]
     fn defaults_are_valid_and_bad_values_are_not() {
-        assert!(Settings::default().validate().is_ok());
+        let p = |x, led| Point { x, y: 0.0, led };
+        let good = Settings { path: vec![p(0.0, None), p(100.0, None)], ..Default::default() };
+        assert!(good.validate().is_ok());
         let bad = [
-            Settings { host: "a b".into(), ..Default::default() },
-            Settings { leds: 0, ..Default::default() },
-            Settings { leds: 50, ..Default::default() }, // pin 62 is outside
-            Settings { brightness: 2.0, ..Default::default() },
-            Settings { saturation: 3.0, ..Default::default() },
-            Settings { areas: vec![Area { segment: 0, x: 0.0, y: 0.0, width: 1.0, height: 90.0 }], ..Default::default() },
+            Settings { host: "a b".into(), ..good.clone() },
+            Settings { leds: 0, ..good.clone() },
+            Settings { path: vec![p(0.0, None), p(100.0, Some(60))], ..good.clone() }, // pin outside
+            Settings { brightness: 2.0, ..good.clone() },
+            Settings { saturation: 3.0, ..good.clone() },
+            Settings { areas: vec![Area { segment: 0, x: 0.0, y: 0.0, width: 1.0, height: 90.0 }], ..good.clone() },
         ];
         assert!(bad.iter().all(|s| s.validate().is_err()));
     }

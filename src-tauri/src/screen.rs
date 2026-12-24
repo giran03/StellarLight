@@ -155,7 +155,7 @@ impl Output {
 /// Opens every monitor except those whose top-left corner is in `off`.
 fn open_outputs(off: &[[i32; 2]]) -> std::result::Result<Vec<Output>, String> {
     let mut outputs = Vec::new();
-    let mut attached = 0;
+    let (mut attached, mut rotated) = (0, 0);
     // SAFETY: plain DXGI enumeration; it ends at the first "not found" error.
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1().map_err(|e| e.message())?;
@@ -171,7 +171,9 @@ fn open_outputs(off: &[[i32; 2]]) -> std::result::Result<Vec<Output>, String> {
                     continue;
                 }
                 if desc.Rotation.0 > DXGI_MODE_ROTATION_IDENTITY.0 {
-                    return Err("rotated monitors are not supported".into());
+                    // Left out, so one portrait monitor does not stop the others.
+                    rotated += 1;
+                    continue;
                 }
                 let opened = Output::new(&adapter, &output, &desc);
                 outputs.push(opened.map_err(|e| format!("cannot capture a monitor: {}", e.message()))?);
@@ -181,7 +183,27 @@ fn open_outputs(off: &[[i32; 2]]) -> std::result::Result<Vec<Output>, String> {
     if attached == 0 {
         return Err("no monitors found".into());
     }
+    if outputs.is_empty() && rotated > 0 {
+        return Err("rotated monitors are not supported".into());
+    }
     Ok(outputs)
+}
+
+/// Top-left corners of rotated monitors, which cannot be captured yet.
+pub fn rotated() -> Vec<[i32; 2]> {
+    let mut found = Vec::new();
+    // SAFETY: plain DXGI enumeration; it ends at the first "not found" error.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return found };
+        for adapter in (0..).map_while(|i| factory.EnumAdapters1(i).ok()) {
+            for desc in (0..).map_while(|i| adapter.EnumOutputs(i).ok()).filter_map(|o| o.GetDesc().ok()) {
+                if desc.Rotation.0 > DXGI_MODE_ROTATION_IDENTITY.0 {
+                    found.push([desc.DesktopCoordinates.left, desc.DesktopCoordinates.top]);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// Calls `pixel` with the RGB of every shrunken pixel inside a desktop area.

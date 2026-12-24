@@ -4,7 +4,7 @@ use crate::layout::{self, Led};
 use crate::screen::Screen;
 use crate::settings::Settings;
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -112,7 +112,7 @@ impl Engine {
                 continue;
             }
             let mut error = None;
-            if socket.is_none() {
+            if socket.is_none() && !settings.host.is_empty() {
                 match connect(&settings.host) {
                     Ok(s) => socket = Some(s),
                     Err(e) => error = Some(e),
@@ -171,8 +171,8 @@ impl Engine {
             let current = self.settings().host;
             if current != host || Instant::now() >= next {
                 host = current;
-                let ok = responds(&host, 80);
-                lock(&self.status).reachable = Some(ok);
+                let ok = (!host.is_empty()).then(|| info(&host, 80).is_some());
+                lock(&self.status).reachable = ok;
                 next = Instant::now() + Duration::from_secs(60);
             }
             thread::sleep(Duration::from_millis(500));
@@ -180,25 +180,56 @@ impl Engine {
     }
 }
 
-/// True if the web server answers `GET /json/info` with 200. Reads the whole reply
+/// The first IPv4 address of a host. WLED's realtime protocol is IPv4, and
+/// `.local` names can resolve to IPv6 first.
+fn address(host: &str, port: u16) -> Option<SocketAddr> {
+    (host, port).to_socket_addrs().ok()?.find(SocketAddr::is_ipv4)
+}
+
+/// `GET /json/info`, if the server answers with 200 and JSON. Reads the whole reply
 /// so the connection closes cleanly on WLED's side.
-fn responds(host: &str, port: u16) -> bool {
+fn info(host: &str, port: u16) -> Option<serde_json::Value> {
     let timeout = Duration::from_secs(5);
-    let Some(address) = (host, port).to_socket_addrs().ok().and_then(|mut a| a.next()) else { return false };
-    let Ok(mut stream) = TcpStream::connect_timeout(&address, timeout) else { return false };
-    let request = format!("GET /json/info HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
-    if stream.set_read_timeout(Some(timeout)).is_err() || stream.write_all(request.as_bytes()).is_err() {
-        return false;
-    }
+    let mut stream = TcpStream::connect_timeout(&address(host, port)?, timeout).ok()?;
+    // HTTP/1.0, so the body is never sent in chunks.
+    let request = format!("GET /json/info HTTP/1.0\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream.set_read_timeout(Some(timeout)).ok()?;
+    stream.write_all(request.as_bytes()).ok()?;
     let mut reply = Vec::new();
     // Bounded: the real reply is about 1 KB.
     let _ = stream.take(16 * 1024).read_to_end(&mut reply);
-    reply.starts_with(b"HTTP/1.1 200")
+    let text = String::from_utf8_lossy(&reply);
+    let (head, body) = text.split_once("\r\n\r\n")?;
+    if head.split_whitespace().nth(1) != Some("200") {
+        return None;
+    }
+    serde_json::from_str(body).ok()
+}
+
+/// What a WLED controller says about itself.
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct Wled {
+    pub name: String,
+    pub version: String,
+    pub leds: usize,
+}
+
+fn wled(info: &serde_json::Value) -> Option<Wled> {
+    let text = |key: &str| info[key].as_str().unwrap_or_default().chars().take(64).collect();
+    let leds = usize::try_from(info["leds"]["count"].as_u64()?).ok()?;
+    Some(Wled { name: text("name"), version: text("ver"), leds })
+}
+
+/// Checks that there is a WLED controller at `host`.
+pub fn probe(host: &str) -> Result<Wled, String> {
+    let info = info(host, 80).ok_or_else(|| format!("Nothing answered at {host}. Check the address and that WLED is on the same network."))?;
+    wled(&info).ok_or_else(|| format!("{host} answered, but it is not a WLED controller."))
 }
 
 fn connect(host: &str) -> Result<UdpSocket, String> {
     let socket = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
-    socket.connect((host, WLED_UDP_PORT)).map_err(|e| format!("{host}: {e}"))?;
+    let address = address(host, WLED_UDP_PORT).ok_or_else(|| format!("Cannot find {host}"))?;
+    socket.connect(address).map_err(|e| format!("{host}: {e}"))?;
     Ok(socket)
 }
 
@@ -244,9 +275,16 @@ mod tests {
                 assert!(request[..n].starts_with(b"GET /json/info "));
                 write!(s, "HTTP/1.1 {status}\r\nContent-Length: 2\r\n\r\n{{}}").unwrap();
             });
-            assert_eq!(super::responds("127.0.0.1", port), expected);
+            assert_eq!(super::info("127.0.0.1", port).is_some(), expected);
             thread.join().unwrap();
         }
+    }
+
+    #[test]
+    fn wled_info_is_recognised() {
+        let info = serde_json::json!({"name": "Desk", "ver": "0.15.3", "leds": {"count": 144}});
+        assert_eq!(super::wled(&info), Some(super::Wled { name: "Desk".into(), version: "0.15.3".into(), leds: 144 }));
+        assert_eq!(super::wled(&serde_json::json!({"name": "a printer"})), None);
     }
 
     #[test]

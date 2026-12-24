@@ -30,6 +30,25 @@
     <div class="card preview"><canvas id="preview" tabindex="0" aria-label="Live preview of the strip around your monitors. On the Areas page, select an area and use the arrow keys to move it, Shift and arrows to resize."></canvas></div>
 
     <section id="lighting">
+      <div class="card" id="setup" hidden>
+        <div class="row"><span>1. Connect your WLED<small id="setupResult">Enter its IP address or name, for example wled.local</small></span>
+          <div class="inline"><input type="text" id="setupHost" placeholder="192.168.1.50" aria-label="WLED address" spellcheck="false"><button class="secondary" id="setupConnect"><span class="icon">link</span>Connect</button></div>
+        </div>
+        <div class="row"><span>2. Where does the strip run?<small>Around all of your screens together</small></span>
+          <div class="group" role="group" aria-label="Strip sides">
+            <button data-sides="all"><span class="icon">crop_square</span>All sides</button>
+            <button data-sides="no_bottom"><span class="icon">border_top</span>No bottom</button>
+          </div>
+        </div>
+        <div class="row"><span>3. Find LED 1<small>Run the test pattern, then move the white dot until it matches your strip</small></span><input type="range" id="setupStart" min="0" aria-label="Position of LED 1"></div>
+        <div class="row"><span><small>Nothing lights up? Turn on “Receive UDP realtime” in WLED under Sync Interfaces. StellarLight stays in the tray when you close this window.</small></span>
+          <div class="group" role="group" aria-label="Setup actions">
+            <button id="setupTest"><span class="icon">science</span>Test</button>
+            <button id="setupReverse"><span class="icon">swap_horiz</span>Reverse</button>
+            <button id="setupDone"><span class="icon">check</span>Done</button>
+          </div>
+        </div>
+      </div>
       <div class="card">
         <div class="row"><span>Colour method<small id="methodHelp"></small></span>
           <div class="segmented" id="method" role="group" aria-label="Colour method">
@@ -94,7 +113,10 @@
         <div class="buttons">
           <div class="group">
             <button id="savePath"><span class="icon">check</span>Apply path</button>
-            <button id="resetLayout"><span class="icon">settings_backup_restore</span>Default layout</button>
+          </div>
+          <div class="group" role="group" aria-label="Build the path from your monitors">
+            <button data-sides="all"><span class="icon">crop_square</span>All sides</button>
+            <button data-sides="no_bottom"><span class="icon">border_top</span>No bottom</button>
           </div>
         </div>
       </details>
@@ -102,7 +124,9 @@
 
     <section id="app" hidden>
       <div class="card">
-        <label class="row"><span>WLED address</span><input type="text" id="host" spellcheck="false"></label>
+        <div class="row"><span>WLED address<small id="hostResult">IP address or name of your controller</small></span>
+          <div class="inline"><input type="text" id="host" placeholder="192.168.1.50" aria-label="WLED address" spellcheck="false"><button class="secondary" id="hostConnect"><span class="icon">link</span>Connect</button></div>
+        </div>
         <div class="row"><span>WLED dashboard</span><button class="secondary" id="dashboard"><span class="icon">open_in_new</span>Open</button></div>
         <label class="row"><span>Start with Windows</span><span class="switch"><input type="checkbox" id="autostart"><i></i></span></label>
       </div>

@@ -1,0 +1,12 @@
+{
+  "name": "stellarlight",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "material-symbols": "^0.51.0"
+  }
+}

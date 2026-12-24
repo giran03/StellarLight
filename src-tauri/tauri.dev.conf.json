@@ -1,0 +1,4 @@
+{
+  "identifier": "app.stellarlight.dev",
+  "app": { "security": { "csp": null } }
+}

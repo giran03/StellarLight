@@ -1,0 +1,39 @@
+# Dependencies and build output
+node_modules/
+target/
+src-tauri/target/
+src-tauri/gen/
+release/
+
+# Local working material
+.docs/
+.dev-data/
+/brand/
+graphify-out/
+.claude/settings.local.json
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Logs, temp and editor files
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Icons `tauri icon` generates that this Windows-only build does not use
+src-tauri/icons/Square*Logo.png
+src-tauri/icons/StoreLogo.png
+src-tauri/icons/icon.icns
+src-tauri/icons/icon.png
+src-tauri/icons/64x64.png

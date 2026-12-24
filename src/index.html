@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StellarLight</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="drag" data-tauri-drag-region></div>
+  <div class="controls" role="group" aria-label="Window controls">
+    <button id="min" aria-label="Minimize" title="Minimize"><span class="icon">remove</span></button>
+    <button id="max" aria-label="Maximize" title="Maximize"><span class="icon">crop_square</span></button>
+    <button id="close" aria-label="Close to tray" title="Close to tray"><span class="icon">close</span></button>
+  </div>
+
+  <nav>
+    <h1>StellarLight</h1>
+    <button data-tab="lighting" class="active"><span class="icon">wb_incandescent</span>Lighting</button>
+    <button data-tab="layout"><span class="icon">view_quilt</span>Areas &amp; layout</button>
+    <button data-tab="app" class="bottom"><span class="icon">settings</span>Settings</button>
+  </nav>
+
+  <main>
+    <div class="card status">
+      <span class="dot" id="dot"></span>
+      <span id="statusText">Starting</span>
+      <label class="switch" title="Ambient lighting"><input type="checkbox" id="enabled" aria-label="Ambient lighting"><i></i></label>
+    </div>
+    <div class="card preview"><canvas id="preview" tabindex="0" aria-label="Live preview of the strip around your monitors. On the Areas page, select an area and use the arrow keys to move it, Shift and arrows to resize."></canvas></div>
+
+    <section id="lighting">
+      <div class="card">
+        <div class="row"><span>Colour method<small id="methodHelp"></small></span>
+          <div class="segmented" id="method" role="group" aria-label="Colour method">
+            <button data-value="average"><span class="icon">blur_on</span>Average</button>
+            <button data-value="vivid"><span class="icon">palette</span>Vivid</button>
+            <button data-value="dominant"><span class="icon">bar_chart</span>Dominant</button>
+          </div>
+        </div>
+        <label class="row"><span>Saturation<small>100% keeps colours as they are on screen</small></span><input type="range" id="saturation" min="0" max="200" step="5"><output></output></label>
+      </div>
+      <div class="card">
+        <label class="row"><span>Brightness</span><input type="range" id="brightness" min="0" max="100"><output></output></label>
+        <label class="row"><span>Smoothing<small>Higher is calmer, lower reacts faster</small></span><input type="range" id="smoothing" min="0" max="95"><output></output></label>
+        <label class="row"><span>Updates per second</span><input type="range" id="fps" min="10" max="60" step="5"><output></output></label>
+        <label class="row"><span>Edge depth<small>How far into the screen the automatic areas reach, in pixels</small></span><input type="range" id="depth" min="20" max="500" step="10"><output></output></label>
+      </div>
+      <div class="buttons">
+        <button class="secondary" id="test"><span class="icon">science</span><span>Start test pattern</span></button>
+      </div>
+    </section>
+
+    <section id="layout" hidden>
+      <div class="card">
+        <div class="toolbar">
+          <span class="title">Capture areas</span>
+          <div class="group" role="group" aria-label="History">
+            <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><span class="icon">undo</span></button>
+            <button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo"><span class="icon">redo</span></button>
+          </div>
+          <div class="group" role="group" aria-label="Selected area">
+            <button id="areaFill" title="Cover the whole monitor" aria-label="Cover the whole monitor"><span class="icon">fullscreen</span></button>
+            <button id="areaReset" title="Back to automatic" aria-label="Back to automatic"><span class="icon">restart_alt</span></button>
+            <button id="areaFlash" title="Show these LEDs on the strip" aria-label="Show these LEDs on the strip"><span class="icon">highlight</span></button>
+          </div>
+        </div>
+        <small class="hint">Drag a box, its edges or its corners. Edges snap to monitors and other boxes; hold Alt to place freely, Esc to cancel.</small>
+        <div class="chips" id="areaList"></div>
+        <div id="areaPanel" hidden>
+          <div class="fields">
+            <label>Left<input type="number" id="areaX"></label>
+            <label>Top<input type="number" id="areaY"></label>
+            <label>Width<input type="number" id="areaWidth" min="16"></label>
+            <label>Height<input type="number" id="areaHeight" min="16"></label>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row"><span>Capture from</span><div class="group" id="monitorList" role="group" aria-label="Monitors"></div></div>
+      </div>
+      <details class="card">
+        <summary><span class="icon">tune</span>Strip setup<span class="icon chevron">expand_more</span></summary>
+        <label class="row"><span>LED count</span><input type="number" id="leds" min="1" max="490"></label>
+        <label class="row"><span>Shift start<small>Move LED 1 along the path</small></span><input type="number" id="offset" min="0" max="489"></label>
+        <div class="row"><span>Direction</span>
+          <div class="segmented" id="reverse" role="group" aria-label="Direction">
+            <button data-value="false"><span class="icon">rotate_right</span>Normal</button>
+            <button data-value="true"><span class="icon">rotate_left</span>Reversed</button>
+          </div>
+        </div>
+        <label for="path">Strip path<small>One point per line in desktop pixels: x, y. Add a third number to pin that point to an LED. Go clockwise around the screens.</small></label>
+        <textarea id="path" rows="8" spellcheck="false"></textarea>
+        <div class="buttons">
+          <div class="group">
+            <button id="savePath"><span class="icon">check</span>Apply path</button>
+            <button id="resetLayout"><span class="icon">settings_backup_restore</span>Default layout</button>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section id="app" hidden>
+      <div class="card">
+        <label class="row"><span>WLED address</span><input type="text" id="host" spellcheck="false"></label>
+        <div class="row"><span>WLED dashboard</span><button class="secondary" id="dashboard"><span class="icon">open_in_new</span>Open</button></div>
+        <label class="row"><span>Start with Windows</span><span class="switch"><input type="checkbox" id="autostart"><i></i></span></label>
+      </div>
+      <div class="card">
+        <div class="row"><span>Theme</span>
+          <div class="segmented" id="theme" role="group" aria-label="Theme">
+            <button data-value="system"><span class="icon">brightness_auto</span>Windows</button>
+            <button data-value="dark"><span class="icon">dark_mode</span>Dark</button>
+            <button data-value="light"><span class="icon">light_mode</span>Light</button>
+          </div>
+        </div>
+        <div class="row"><span>Window buttons</span>
+          <div class="segmented" id="window_controls" role="group" aria-label="Window buttons">
+            <button data-value="macos"><span class="icon">radio_button_checked</span>macOS</button>
+            <button data-value="windows"><span class="icon">window</span>Windows</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <p id="message" role="status"></p>
+  </main>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
